@@ -1,6 +1,8 @@
 //! The errors of purges and certificate providers, one variant per PHP
 //! exception class.
 
+use std::borrow::Cow;
+
 use crate::certificates::{Challenge, Status};
 
 /// Why a purge or a certificate operation failed.
@@ -126,16 +128,16 @@ impl Error {
     }
 
     /// The message, as PHP's `getMessage()`.
-    pub fn message(&self) -> &str {
+    pub fn message(&self) -> Cow<'_, str> {
         match self {
             Error::InvalidArgument(m)
             | Error::Runtime(m)
             | Error::Configuration(m)
             | Error::UnsupportedOperation(m)
-            | Error::Type(m) => m,
-            Error::Purge { message, .. } | Error::Date { message, .. } => message,
-            Error::Certificate(blocked) => &blocked.message,
-            Error::Http(e) => e.message(),
+            | Error::Type(m) => Cow::Borrowed(m),
+            Error::Purge { message, .. } | Error::Date { message, .. } => Cow::Borrowed(message),
+            Error::Certificate(blocked) => Cow::Borrowed(&blocked.message),
+            Error::Http(e) => Cow::Owned(e.to_string()),
         }
     }
 

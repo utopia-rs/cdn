@@ -16,8 +16,6 @@ This library is maintained by the [Appwrite team](https://appwrite.io).
 utopia-cdn = { git = "https://github.com/utopia-rs/cdn" }
 ```
 
-# Getting started
-
 `utopia-cdn` purges content cached by a CDN and manages the TLS certificates of custom domains, with one interface per job: a caller says what to purge or which domain to certify, never which vendor API to call. Every call is async and checks the domain first, so a provider only ever sees a lower-cased hostname.
 
 ## Check a domain before using it
@@ -118,6 +116,18 @@ let proxy = Proxy::new(
     vec![Arc::new(Cloudflare::new("zone", "token"))],
 )?;
 assert_eq!(proxy.app_domain(), "app.example.com");
+```
+
+## Contributing
+
+Development happens in [appwrite/appwrite](https://github.com/appwrite/appwrite), where this crate lives at [`crates/utopia/cdn`](https://github.com/appwrite/appwrite/tree/main/crates/utopia/cdn). Run these commands from a checkout of it. The [contributing guide](https://utopia-docs.appwrite.network/contributing) covers each step.
+
+### Test
+
+```bash
+cargo test -p utopia-cdn
+cargo clippy -p utopia-cdn --all-targets -- -D warnings
+cargo fmt --all --check
 ```
 
 ## License

@@ -3,9 +3,10 @@
 //! decoded as `json_decode($body, true)` reads them, so a provider's checks
 //! see the same arrays PHP's do.
 
+use http::header::{HeaderName, HeaderValue};
 use php_std::json::{self, Flags};
 use php_std::types::{Array, ArrayKey, KeyRef, Str, Value};
-use utopia_client::{Adapter, Request};
+use utopia_client::{Adapter, Bytes, HeaderMap, Method, Request, Uri};
 
 use crate::Error;
 
@@ -13,11 +14,11 @@ use crate::Error;
 /// reaching any address.
 ///
 /// PHP: `new Client(new Curl())`.
-pub type DefaultClient = utopia_client::Client<utopia_client::Http>;
+pub type DefaultClient = utopia_client::HyperAdapter;
 
 /// A new [`DefaultClient`].
-pub(crate) fn default_client() -> DefaultClient {
-    utopia_client::Client::new(utopia_client::Http::new())
+pub fn default_client() -> DefaultClient {
+    utopia_client::HyperAdapter::new()
 }
 
 /// What a provider gets back from one request.
@@ -46,6 +47,37 @@ impl Reply {
     }
 }
 
+/// Builds an HTTP request, replacing any earlier header of the same name
+/// (matching PSR-7 `withHeader()`).
+pub(crate) fn build_request(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Bytes,
+) -> Result<Request<Bytes>, Error> {
+    let method: Method = method
+        .parse()
+        .map_err(|e| utopia_client::Error::InvalidRequest(format!("Invalid HTTP method '{method}': {e}")))?;
+    let uri: Uri =
+        url.parse().map_err(|e| utopia_client::Error::InvalidUri(format!("Invalid request URI '{url}': {e}")))?;
+    let mut header_map = HeaderMap::new();
+    for (name, value) in headers {
+        let name: HeaderName = name
+            .parse()
+            .map_err(|e| utopia_client::Error::InvalidRequest(format!("Invalid header name '{name}': {e}")))?;
+        let value = HeaderValue::from_str(value)
+            .map_err(|e| utopia_client::Error::InvalidRequest(format!("Invalid header value: {e}")))?;
+        header_map.insert(name, value);
+    }
+    let mut request = Request::builder()
+        .method(method)
+        .uri(uri)
+        .body(body)
+        .map_err(|e| utopia_client::Error::InvalidRequest(format!("Invalid request: {e}")))?;
+    *request.headers_mut() = header_map;
+    Ok(request)
+}
+
 /// Sends one request: `body`, when given, as JSON (which sets
 /// `Content-Type` and `Accept` to `application/json`), then `headers`, each
 /// replacing any header of that name.
@@ -63,27 +95,28 @@ pub(crate) async fn send<C: Adapter>(
     body: Option<&Value>,
     headers: &[(&str, &str)],
 ) -> Result<Reply, Error> {
-    let mut request = Request::new(method, url)?;
-    if let Some(body) = body {
+    let mut all_headers: Vec<(&str, &str)> = Vec::with_capacity(headers.len() + 2);
+    let payload = if let Some(body) = body {
         let encoded = json::encode(body, Flags::NONE, 512)
-            .map_err(|e| Error::Http(utopia_client::Error::InvalidArgument(e.message().to_owned())))?;
-        request = request.header("Content-Type", "application/json")?.header("Accept", "application/json")?;
-        request = request.body(encoded);
-    }
-    for (name, value) in headers {
-        request = request.header(name, value)?;
-    }
-    let response = match client.send(request).await {
-        Ok(response) => response,
-        Err(e) if e.is_client() => {
-            return Ok(Reply { status: 0, response: Value::Null, error: Some(e.message().to_owned()) });
-        }
-        Err(e) => return Err(Error::Http(e)),
+            .map_err(|e| Error::Http(utopia_client::Error::InvalidRequest(e.message().to_owned())))?;
+        all_headers.push(("Content-Type", "application/json"));
+        all_headers.push(("Accept", "application/json"));
+        Bytes::from(encoded)
+    } else {
+        Bytes::new()
     };
-    let contents = response.bytes();
+    all_headers.extend_from_slice(headers);
+    let request = build_request(method, url, &all_headers, payload)?;
+    let response = match client.send(request, None).await {
+        Ok(response) => response,
+        Err(e) => {
+            return Ok(Reply { status: 0, response: Value::Null, error: Some(e.to_string()) });
+        }
+    };
+    let contents = response.body().as_ref();
     let decoded = json::decode(contents, Some(true), 512, Flags::THROW_ON_ERROR)
         .unwrap_or_else(|_| Value::Str(Str::copy_from(contents)));
-    Ok(Reply { status: i64::from(response.status()), response: decoded, error: None })
+    Ok(Reply { status: i64::from(response.status().as_u16()), response: decoded, error: None })
 }
 
 /// `$value[$key] ?? null` for an array; `None` for anything else.
@@ -91,6 +124,15 @@ pub(crate) fn get<'a>(value: &'a Value, key: &str) -> Option<&'a Value> {
     match value {
         Value::Array(a) => a.get_ref(KeyRef::normalize(key.as_bytes())).filter(|v| !matches!(v, Value::Null)),
         _ => None,
+    }
+}
+
+/// `array_key_exists($key, $value)` for an array, null values included;
+/// `false` for anything else.
+pub(crate) fn has(value: &Value, key: &str) -> bool {
+    match value {
+        Value::Array(a) => a.get_ref(KeyRef::normalize(key.as_bytes())).is_some(),
+        _ => false,
     }
 }
 
