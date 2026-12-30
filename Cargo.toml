@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.100"
 name = "utopia-cdn"
-version = "0.1.0"
+version = "0.1.1"
 build = false
 publish = true
 autolib = false
@@ -23,11 +23,11 @@ autotests = false
 autobenches = false
 description = "CDN cache purges (Cloudflare, Fastly, and a fan-out over several) and certificate providers (Cloudflare custom hostnames, Fastly domains and TLS subscriptions, and a proxy routing between them)."
 readme = "README.md"
-license = "BSD-3-Clause"
+license = "MIT"
 repository = "https://github.com/utopia-rs/cdn"
 
 [package.metadata.utopia]
-category = "integrations"
+category = "transport"
 php-sync = "eb6d87356c0f51f2c52986888816bee7a72c4214"
 
 [lib]
@@ -66,13 +66,13 @@ version = "0.10"
 version = "2"
 
 [dependencies.utopia-async]
-version = "0.1.0"
+version = "0.1.2"
 
 [dependencies.utopia-balancer]
-version = "0.1.0"
+version = "0.1.1"
 
 [dependencies.utopia-client]
-version = "0.1.0"
+version = "0.1.2"
 
 [dev-dependencies.tokio]
 version = "1"
